@@ -130,11 +130,16 @@
         $fc = $r['summary']['findings_count'] ?? [];
         $totalF = $r['summary']['total_findings'] ?? $log->total_findings ?? 0;
         $dur = $r['scan_duration_seconds'] ?? $log->scan_duration ?? null;
-        // Ekstrak keyword risiko saja dari teks panjang LLM
+        // Ambil verdict dari KATA PERTAMA teks (LLM selalu mengawali dengan
+        // verdict, mis. "SEDANG. ..."). Memindai seluruh kalimat keliru karena
+        // kata "kritis" pada frasa "tidak ada kerentanan kritis" ikut ter-match.
         $riskRaw = $r['llm_analysis']['risk_assessment'] ?? $r['risk_engine']['summary']['overall_severity'] ?? $log->risk_assessment ?? '';
         $riskKeyword = '-';
-        foreach (['KRITIS','CRITICAL','TINGGI','HIGH','SEDANG','MEDIUM','RENDAH','LOW'] as $_rk) {
-          if (str_contains(strtoupper((string)$riskRaw), $_rk)) { $riskKeyword = $_rk; break; }
+        if (preg_match('/[A-Za-z]+/', (string)$riskRaw, $_m)) {
+          $_first = strtoupper($_m[0]);
+          if (in_array($_first, ['KRITIS','CRITICAL','TINGGI','HIGH','SEDANG','MEDIUM','RENDAH','LOW'], true)) {
+            $riskKeyword = $_first;
+          }
         }
         $riskCardColor = match(true) {
           in_array($riskKeyword, ['KRITIS','CRITICAL']) => '#f85149',
@@ -211,9 +216,13 @@
           if (is_array($reparsed)) { $llmData = array_merge($llmData, $reparsed); }
       }
       $llmRiskRaw = $llmData['risk_assessment'] ?? '';
+      // Verdict diambil dari KATA PERTAMA (lihat catatan di kartu Risk Level).
       $llmRiskKey = '-';
-      foreach (['KRITIS','CRITICAL','TINGGI','HIGH','SEDANG','MEDIUM','RENDAH','LOW'] as $_k) {
-        if (str_contains(strtoupper((string)$llmRiskRaw), $_k)) { $llmRiskKey = $_k; break; }
+      if (preg_match('/[A-Za-z]+/', (string)$llmRiskRaw, $_m)) {
+        $_first = strtoupper($_m[0]);
+        if (in_array($_first, ['KRITIS','CRITICAL','TINGGI','HIGH','SEDANG','MEDIUM','RENDAH','LOW'], true)) {
+          $llmRiskKey = $_first;
+        }
       }
       $llmRiskColor = match(true) {
         in_array($llmRiskKey, ['KRITIS','CRITICAL']) => '#f85149',

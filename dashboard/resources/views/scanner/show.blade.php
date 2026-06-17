@@ -48,9 +48,15 @@
       if (is_array($reparsed)) { $llmData = array_merge($llmData, $reparsed); }
   }
   $llmRiskRaw = $llmData['risk_assessment'] ?? '';
+  // Ambil verdict dari KATA PERTAMA (LLM selalu diawali verdict). Memindai
+  // seluruh kalimat keliru: kata "kritis" pada "tidak ada kerentanan kritis"
+  // ikut ter-match sehingga risk salah jadi KRITIS.
   $llmRiskKey = '-';
-  foreach (['KRITIS','CRITICAL','TINGGI','HIGH','SEDANG','MEDIUM','RENDAH','LOW'] as $_k) {
-    if (str_contains(strtoupper((string)$llmRiskRaw), $_k)) { $llmRiskKey = $_k; break; }
+  if (preg_match('/[A-Za-z]+/', (string)$llmRiskRaw, $_m)) {
+    $_first = strtoupper($_m[0]);
+    if (in_array($_first, ['KRITIS','CRITICAL','TINGGI','HIGH','SEDANG','MEDIUM','RENDAH','LOW'], true)) {
+      $llmRiskKey = $_first;
+    }
   }
   $llmRiskColor = match(true) {
     in_array($llmRiskKey, ['KRITIS','CRITICAL']) => '#f85149',
