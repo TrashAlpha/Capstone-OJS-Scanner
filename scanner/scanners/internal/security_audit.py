@@ -47,41 +47,35 @@ class SecurityAuditScanner(ScannerModule):
     def _check_default_credentials(self) -> list[Finding]:
         """Test apakah OJS menggunakan kredensial default yang lemah."""
         findings = []
-        login_url = f"{self.target_url}/index.php/index/login/signIn"
-
-        # Ambil CSRF token terlebih dahulu
-        csrf_token = None
-        try:
-            resp = requests.get(
-                f"{self.target_url}/index.php/index/login",
-                timeout=self.REQUEST_TIMEOUT,
-            )
-            match = re.search(
-                r'<input[^>]+name=["\']csrfToken["\'][^>]+value=["\']([^"\']+)["\']',
-                resp.text,
-                re.IGNORECASE,
-            )
-            if match:
-                csrf_token = match.group(1)
-        except requests.RequestException:
-            return findings
+        login_page = f"{self.target_url}/index.php/index/login"
+        sign_in_url = f"{self.target_url}/index.php/index/login/signIn"
 
         for username, password in DEFAULT_CREDENTIALS:
+            # Sesi baru per percobaan (Host header benar + CSRF per-sesi).
+            sess = self.new_session()
             try:
+                # CSRF token terikat pada sesi, jadi ambil dari sesi ini.
+                page = sess.get(login_page, timeout=self.REQUEST_TIMEOUT, allow_redirects=False)
+                match = re.search(
+                    r'<input[^>]+name=["\']csrfToken["\'][^>]+value=["\']([^"\']+)["\']',
+                    page.text,
+                    re.IGNORECASE,
+                )
                 form_data = {"username": username, "password": password}
-                if csrf_token:
-                    form_data["csrfToken"] = csrf_token
+                if match:
+                    form_data["csrfToken"] = match.group(1)
 
-                session = requests.Session()
-                resp = session.post(
-                    login_url,
+                resp = sess.post(
+                    sign_in_url,
                     data=form_data,
                     timeout=self.REQUEST_TIMEOUT,
-                    allow_redirects=True,
+                    allow_redirects=False,
                 )
 
-                # Login berhasil jika tidak redirect kembali ke /login
-                if "login" not in resp.url.lower() or "signout" in resp.text.lower():
+                # Login berhasil jika OJS redirect ke halaman SELAIN /login.
+                location = resp.headers.get("Location", "").lower()
+                is_redirect = resp.status_code in (301, 302, 303, 307, 308)
+                if is_redirect and "login" not in location and "install" not in location:
                     findings.append(Finding(
                         title="Kredensial Default OJS Ditemukan",
                         severity="critical",
@@ -115,9 +109,10 @@ class SecurityAuditScanner(ScannerModule):
             f"{self.target_url}/index.php/index/install/install",
         ]
 
+        sess = self.new_session()
         for url in install_urls:
             try:
-                resp = requests.get(url, timeout=self.REQUEST_TIMEOUT, allow_redirects=True)
+                resp = sess.get(url, timeout=self.REQUEST_TIMEOUT, allow_redirects=False)
                 if resp.status_code == 200 and (
                     "install" in resp.text.lower() or
                     "database" in resp.text.lower() or
@@ -303,10 +298,10 @@ class SecurityAuditScanner(ScannerModule):
             r"database.*password",
         ]
 
+        session = self.session or self.new_session()
         for url in test_urls:
             try:
-                session = self.session or requests.Session()
-                resp = session.get(url, timeout=self.REQUEST_TIMEOUT)
+                resp = session.get(url, timeout=self.REQUEST_TIMEOUT, allow_redirects=False)
 
                 for pattern in debug_patterns:
                     if re.search(pattern, resp.text, re.IGNORECASE):

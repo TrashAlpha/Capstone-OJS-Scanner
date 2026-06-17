@@ -7,6 +7,7 @@ Menggunakan requests.Session agar cookie OJSID otomatis disertakan di setiap req
 import re
 import requests
 from app.config import logger
+from app.utils.http_client import make_ojs_session, pin_session_cookies
 
 
 class OJSAuthService:
@@ -28,24 +29,34 @@ class OJSAuthService:
             requests.Session jika login berhasil, None jika gagal.
         """
         base = target_url.rstrip("/")
-        session = requests.Session()
-        session.headers.update({
-            "User-Agent": "Mozilla/5.0 (OJS-Security-Scanner/2.0)",
-        })
+        # Session sudah membawa Host header OJS + cookie policy permisif.
+        session = make_ojs_session()
 
-        # Step 1: Ambil halaman login untuk CSRF token
+        # Step 1: Ambil halaman login untuk CSRF token.
+        # allow_redirects=False: OJS membuat URL redirect dari base_url
+        # (http://localhost) yang TIDAK reachable dari dalam container scanner —
+        # jadi redirect tidak boleh diikuti, cukup diperiksa.
         login_url = f"{base}/index.php/index/login"
         try:
-            resp = session.get(login_url, timeout=self.LOGIN_TIMEOUT, allow_redirects=True)
+            resp = session.get(login_url, timeout=self.LOGIN_TIMEOUT, allow_redirects=False)
         except requests.RequestException as e:
             logger.error(f"[Auth] Gagal mengakses halaman login: {e}")
+            return None
+
+        # OJS yang belum terinstall me-redirect /login ke /index/install
+        location = resp.headers.get("Location", "").lower()
+        if resp.status_code in (301, 302, 303, 307, 308) and "install" in location:
+            logger.error(
+                "[Auth] OJS belum terinstall (redirect ke /index/install). "
+                "Selesaikan instalasi OJS dan buat akun admin terlebih dahulu."
+            )
             return None
 
         csrf_token = self._extract_csrf_token(resp.text)
         if not csrf_token:
             logger.warning("[Auth] CSRF token tidak ditemukan di halaman login")
 
-        # Step 2: Submit form login
+        # Step 2: Submit form login (tanpa mengikuti redirect — lihat alasan di atas)
         sign_in_url = f"{base}/index.php/index/login/signIn"
         form_data = {
             "username": username,
@@ -60,25 +71,27 @@ class OJSAuthService:
                 sign_in_url,
                 data=form_data,
                 timeout=self.LOGIN_TIMEOUT,
-                allow_redirects=True,
+                allow_redirects=False,
             )
         except requests.RequestException as e:
             logger.error(f"[Auth] Gagal POST ke signIn: {e}")
             return None
 
-        # Step 3: Verifikasi login — jika berhasil, tidak akan redirect ke /login
-        final_url = resp.url.lower()
-        if "login" in final_url and "signout" not in final_url:
-            logger.warning(f"[Auth] Login gagal untuk user '{username}' — masih di halaman login")
-            return None
+        # Step 3: Verifikasi login berdasarkan respons signIn.
+        # - Sukses  : OJS balas 3xx redirect ke halaman SELAIN /login (mis. dashboard).
+        # - Gagal   : OJS balas 200 (form login dirender ulang) atau redirect balik ke /login.
+        location = resp.headers.get("Location", "").lower()
+        is_redirect = resp.status_code in (301, 302, 303, 307, 308)
 
-        # Cek juga apakah ada indikasi error di body
-        if "incorrect password" in resp.text.lower() or "invalid username" in resp.text.lower():
-            logger.warning(f"[Auth] Login gagal — kredensial tidak valid")
-            return None
+        if is_redirect and "login" not in location and "install" not in location:
+            # Sematkan cookie sesi sebagai header Cookie eksplisit agar sesi
+            # terotentikasi terbawa di semua request modul internal.
+            pin_session_cookies(session)
+            logger.info(f"[Auth] Login berhasil untuk user '{username}'")
+            return session
 
-        logger.info(f"[Auth] Login berhasil untuk user '{username}'")
-        return session
+        logger.warning(f"[Auth] Login gagal untuk user '{username}' — kredensial salah atau diarahkan kembali ke login")
+        return None
 
     def get_role(self, session: requests.Session, target_url: str) -> str:
         """

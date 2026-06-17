@@ -28,6 +28,13 @@ LLM_MODEL = os.getenv("LLM_MODEL", "gemini-2.5-flash")
 # ── Target default ─────────────────────────────────────────────
 OJS_URL = os.getenv("OJS_URL", "http://ojs")
 
+# Host header yang dikirim ke OJS. OJS membatasi 'allowed_hosts' (instalasi
+# Docker default = localhost), sedangkan scanner menjangkau OJS lewat nama
+# service 'ojs' → tanpa override, OJS menolak request dengan HTTP 400.
+# Kosongkan ("") untuk memakai host dari OJS_URL apa adanya (mis. saat scan
+# OJS publik dengan domain nyata).
+OJS_HOST_HEADER = os.getenv("OJS_HOST_HEADER", "localhost")
+
 # ── Database (MySQL untuk scan log) ────────────────────────────
 DATABASE_HOST = os.getenv("DATABASE_HOST", "app-db")
 DATABASE_PORT = int(os.getenv("DATABASE_PORT", "3306"))

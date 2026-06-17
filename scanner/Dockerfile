@@ -3,7 +3,8 @@
 # ══════════════════════════════════════════════════════════════
 FROM golang:1.25-alpine AS nuclei-builder
 
-RUN apk add --no-cache git \
+# Retry apk update agar tahan terhadap DNS transient error saat koneksi lambat
+RUN for i in 1 2 3 4 5; do apk add --no-cache git && break || sleep 5; done \
     && go install -v github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest
 
 # ══════════════════════════════════════════════════════════════
@@ -24,7 +25,7 @@ WORKDIR /app
 
 # Install Python dependencies dulu (layer caching)
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --timeout 120 --retries 10 -r requirements.txt
 
 # Copy application code
 COPY . .

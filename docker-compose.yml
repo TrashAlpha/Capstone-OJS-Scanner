@@ -91,6 +91,9 @@ services:
       - app-db
     environment:
       OJS_URL: http://ojs
+      # OJS membatasi allowed_hosts ke "localhost"; override Host header agar
+      # request scanner ke service 'ojs' tidak ditolak HTTP 400 (login internal).
+      OJS_HOST_HEADER: localhost
       DATABASE_HOST: app-db
       DATABASE_NAME: appdb
       DATABASE_USER: appuser

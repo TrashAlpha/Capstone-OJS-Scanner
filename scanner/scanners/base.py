@@ -7,6 +7,9 @@ Setiap modul WAJIB mengextend ScannerModule dan override metode run().
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Optional
+
+import requests
+from app.utils.http_client import make_ojs_session
 #from utils.logger import log
 
 
@@ -64,6 +67,14 @@ class ScannerModule(ABC):
     def __init__(self, target_url: str, session=None):
         self.target_url = target_url.rstrip('/')
         self.session = session # Penting untuk Orang 3 (Internal Logic)
+
+    def new_session(self) -> requests.Session:
+        """
+        Session baru (belum login) yang sudah membawa Host header OJS dan
+        cookie policy permisif. Dipakai untuk cek yang butuh sesi terpisah
+        (mis. uji kredensial default) agar tidak ditolak HTTP 400.
+        """
+        return make_ojs_session()
 
     def result(self, findings: list[Finding], raw: dict = None) -> dict:
         """Helper: bungkus findings jadi format standar yang dipakai pipeline."""
