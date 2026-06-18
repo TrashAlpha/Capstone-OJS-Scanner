@@ -643,8 +643,6 @@ def _background_internal_scan_task(scan_id, target_url, session, role):
         for result in module_results:
             all_findings_raw.extend(result.get("findings", []))
 
-        scan_duration = time.time() - start_time
-
         # Konversi ke format Risk Engine
         risk_findings = python_findings_to_risk_engine_format(module_results)
 
@@ -657,6 +655,9 @@ def _background_internal_scan_task(scan_id, target_url, session, role):
 
         # LLM Analysis untuk internal scan
         llm_analysis = llm_service.analyze_internal(all_findings_raw)
+
+        # Capture duration SETELAH LLM selesai agar konsisten dengan external scan
+        scan_duration = time.time() - start_time
 
         report = {
             "target_url": target_url,

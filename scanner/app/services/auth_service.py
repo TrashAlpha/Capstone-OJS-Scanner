@@ -97,12 +97,16 @@ class OJSAuthService:
         """
         Deteksi role user dari session yang aktif.
 
-        Probe ke admin panel — hanya admin yang mendapat 200.
-        Returns: "admin" | "editor" | "author" | "unknown"
+        Login dilakukan di konteks site-level (/index.php/index/login), sehingga
+        hanya halaman site-level yang bisa diprobe secara reliabel. Konteks
+        journal-specific (/index.php/{journal}/...) membutuhkan sesi journal sendiri.
+
+        Returns: "admin" | "reader"
         """
         base = target_url.rstrip("/")
 
-        # Cek admin access
+        # Satu-satunya probe yang reliabel di konteks site-level:
+        # halaman admin hanya mengembalikan 200 untuk site admin.
         try:
             resp = session.get(
                 f"{base}/index.php/index/admin",
@@ -114,31 +118,9 @@ class OJSAuthService:
         except requests.RequestException:
             pass
 
-        # Cek editor/manager access
-        try:
-            resp = session.get(
-                f"{base}/index.php/index/manageJournal",
-                timeout=self.PROBE_TIMEOUT,
-                allow_redirects=False,
-            )
-            if resp.status_code == 200:
-                return "editor"
-        except requests.RequestException:
-            pass
-
-        # Cek author access (submission dashboard)
-        try:
-            resp = session.get(
-                f"{base}/index.php/index/submissions",
-                timeout=self.PROBE_TIMEOUT,
-                allow_redirects=False,
-            )
-            if resp.status_code == 200:
-                return "author"
-        except requests.RequestException:
-            pass
-
-        return "unknown"
+        # Login berhasil (dipanggil setelah auth sukses) tapi bukan admin →
+        # kembalikan "reader" sebagai label minimal untuk user terotentikasi.
+        return "reader"
 
     def is_valid(self, session: requests.Session, target_url: str) -> bool:
         """Verifikasi apakah session masih aktif (belum expired)."""
